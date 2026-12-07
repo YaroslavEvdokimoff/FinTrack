@@ -22,7 +22,7 @@ struct Invoice
 // Параметры в конструкторе: string BonusId, decimal Amount
 record struct TaxBonus(string BonusId, decimal Amount);
 
-internal class Program
+internal class WarmupStructs
 {
     private static void Main(string[] args)
     {

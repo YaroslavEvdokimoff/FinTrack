@@ -5,6 +5,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
+    <StartupObject>Module01_Warmup.WarmupSumDigits</StartupObject>
   </PropertyGroup>
 
 </Project>
