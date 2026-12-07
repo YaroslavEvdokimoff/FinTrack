@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="FinTrack/FinTrack.csproj" />
+  <Project Path="Module01_Warmup/Module01_Warmup.csproj" />
+</Solution>
