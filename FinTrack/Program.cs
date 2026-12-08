@@ -29,6 +29,7 @@ internal class Program
             Console.WriteLine("1. Зафиксировать транзакцию");
             Console.WriteLine("2. Вывести полную ведомость истории");
             Console.WriteLine("3. Контекстный поиск по примечаниям");
+            Console.WriteLine("4. Валидация банковской карты (Алгоритм Луна)");
             Console.WriteLine("0. Завершить сессию");
             Console.Write("\nВыберите пункт меню: ");
 
@@ -36,7 +37,6 @@ internal class Program
             switch (choice)
             {
                 case "1":
-                    // TODO: Проверить лимит transactionCount < MaxTransactions.
                     if (transactionCount >= MaxTransactions)
                     {
                         Console.WriteLine("\nОшибка: достигнут лимит записей в журнале (100 транзакций). Нажмите Enter...");
@@ -44,7 +44,6 @@ internal class Program
                         break;
                     }
 
-                    // TODO: Считать параметры транзакции, записать в массивы по индексу transactionCount.
                     int typeChoice;
                     while (true)
                     {
@@ -100,7 +99,6 @@ internal class Program
                     categories[transactionCount] = category;
                     descriptions[transactionCount] = description;
 
-                    // TODO: Обновить currentBalance и увеличить transactionCount на 1.
                     if (isIncome[transactionCount])
                     {
                         currentBalance += amount;
@@ -116,7 +114,6 @@ internal class Program
                     break;
 
                 case "2":
-                    // TODO: Оформить вывод истории в виде аккуратной таблицы циклом от 0 до transactionCount.
                     Console.WriteLine("\n=== Полная ведомость истории транзакций ===");
                     if (transactionCount == 0)
                     {
@@ -139,7 +136,6 @@ internal class Program
                     break;
 
                 case "3":
-                    // TODO: Запросить ключевое слово. Найти совпадения в массиве descriptions без учета регистра букв.
                     Console.Write("\nВведите ключевое слово для поиска по примечаниям: ");
                     string keyword = Console.ReadLine();
 
@@ -172,6 +168,18 @@ internal class Program
                     Console.ReadLine();
                     break;
 
+                case "4":
+                    Console.WriteLine("\n=== Криптографический валидатор карт (ISO/IEC 7812) ===");
+                    Console.Write("Введите номер банковской карты для проверки: ");
+                    string cardInput = Console.ReadLine();
+
+                    bool isValid = IsValidCardNumber(cardInput);
+                    Console.WriteLine($"Результат проверки: {(isValid ? "VALID (Карта подлинная)" : "INVALID (Ошибка номера карты)")}");
+
+                    Console.WriteLine("\nНажмите Enter для возврата в меню...");
+                    Console.ReadLine();
+                    break;
+
                 case "0":
                     isRunning = false;
                     break;
@@ -182,5 +190,50 @@ internal class Program
                     break;
             }
         }
+    }
+
+    public static bool IsValidCardNumber(string cardNumber)
+    {
+        if (string.IsNullOrWhiteSpace(cardNumber)) return false;
+
+        // 1. Замена пробелов и дефисов через Replace
+        string cleaned = cardNumber.Replace(" ", "").Replace("-", "");
+
+        // 2. Промышленный лимит длины номера (от 13 до 19 символов)
+        if (cleaned.Length < 13 || cleaned.Length > 19)
+        {
+            return false;
+        }
+
+        int sum = 0;
+        bool isSecondDigit = false;
+
+        // 3. Цикл for справа налево и перевод char в int через (c - '0')
+        for (int i = cleaned.Length - 1; i >= 0; i--)
+        {
+            char c = cleaned[i];
+            if (c < '0' || c > '9')
+            {
+                return false;
+            }
+
+            int digit = c - '0';
+
+            // 4. Удваиваем каждую вторую цифру; если результат > 9, вычитаем 9
+            if (isSecondDigit)
+            {
+                digit *= 2;
+                if (digit > 9)
+                {
+                    digit -= 9;
+                }
+            }
+
+            sum += digit;
+            isSecondDigit = !isSecondDigit;
+        }
+
+        // 5. Проверка кратности контрольной суммы 10
+        return sum % 10 == 0;
     }
 }
