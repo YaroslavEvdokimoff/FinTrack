@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
+using FinTrack.Models;
 
 namespace FinTrack;
 
@@ -8,23 +10,16 @@ internal class Program
     private static void Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        
-        // Лимитированная память локального журнала MVP
-        const int MaxTransactions = 100;
-        decimal[] amounts = new decimal[MaxTransactions];
-        bool[] isIncome = new bool[MaxTransactions];
-        string[] categories = new string[MaxTransactions];
-        string[] descriptions = new string[MaxTransactions];
-        
-        int transactionCount = 0;
-        decimal currentBalance = 0m;
+        Console.Title = "FinTrack CLI — Управление счетом (ООП)";
+
+        Account account = new Account("Основной кошелек", 0m);
 
         bool isRunning = true;
         while (isRunning)
         {
             Console.Clear();
-            Console.WriteLine("=== Локальный журнал транзакций FinTrack CLI ===");
-            Console.WriteLine($"Текущий остаток по счету: {currentBalance:N2} ₽");
+            Console.WriteLine($"=== FinTrack CLI | Счет: {account.Title} ===");
+            Console.WriteLine($"Текущий остаток по счету: {account.Balance:N2} ₽");
             Console.WriteLine("------------------------------------------------");
             Console.WriteLine("1. Зафиксировать транзакцию");
             Console.WriteLine("2. Вывести полную ведомость истории");
@@ -33,17 +28,10 @@ internal class Program
             Console.WriteLine("0. Завершить сессию");
             Console.Write("\nВыберите пункт меню: ");
 
-            string choice = Console.ReadLine();
+            string choice = Console.ReadLine() ?? string.Empty;
             switch (choice)
             {
                 case "1":
-                    if (transactionCount >= MaxTransactions)
-                    {
-                        Console.WriteLine("\nОшибка: достигнут лимит записей в журнале (100 транзакций). Нажмите Enter...");
-                        Console.ReadLine();
-                        break;
-                    }
-
                     int typeChoice;
                     while (true)
                     {
@@ -55,10 +43,11 @@ internal class Program
                         Console.WriteLine("Ошибка: введите 1 (Начисление) или 2 (Списание).");
                     }
 
-                    // Защита от попытки списания при нулевом балансе
-                    if (typeChoice == 2 && currentBalance <= 0)
+                    TransactionType type = typeChoice == 1 ? TransactionType.Income : TransactionType.Expense;
+
+                    if (type == TransactionType.Expense && account.Balance <= 0)
                     {
-                        Console.WriteLine("\nОшибка: на счете недостаточно средств для списания (баланс 0,00 ₽). Сначала выполните начисление. Нажмите Enter...");
+                        Console.WriteLine("\nОшибка: на счете недостаточно средств для списания (баланс 0,00 ₽). Нажмите Enter...");
                         Console.ReadLine();
                         break;
                     }
@@ -67,12 +56,12 @@ internal class Program
                     while (true)
                     {
                         Console.Write("Сумма транзакции (руб.): ");
-                        string amountInput = Console.ReadLine()?.Replace(',', '.');
+                        string amountInput = (Console.ReadLine() ?? string.Empty).Replace(',', '.');
                         if (decimal.TryParse(amountInput, NumberStyles.Number, CultureInfo.InvariantCulture, out amount) && amount > 0)
                         {
-                            if (typeChoice == 2 && amount > currentBalance)
+                            if (type == TransactionType.Expense && amount > account.Balance)
                             {
-                                Console.WriteLine($"Ошибка: недостаточно средств на счете (доступно: {currentBalance:N2} ₽).");
+                                Console.WriteLine($"Ошибка: недостаточно средств на счете (доступно: {account.Balance:N2} ₽).");
                                 continue;
                             }
                             break;
@@ -81,54 +70,45 @@ internal class Program
                     }
 
                     Console.Write("Категория: ");
-                    string category = Console.ReadLine();
-                    if (string.IsNullOrWhiteSpace(category))
-                    {
-                        category = "Без категории";
-                    }
+                    string category = Console.ReadLine() ?? string.Empty;
 
                     Console.Write("Примечание: ");
-                    string description = Console.ReadLine();
-                    if (string.IsNullOrWhiteSpace(description))
-                    {
-                        description = "—";
-                    }
+                    string description = Console.ReadLine() ?? string.Empty;
 
-                    isIncome[transactionCount] = (typeChoice == 1);
-                    amounts[transactionCount] = amount;
-                    categories[transactionCount] = category;
-                    descriptions[transactionCount] = description;
-
-                    if (isIncome[transactionCount])
+                    try
                     {
-                        currentBalance += amount;
+                        Transaction transaction = new Transaction(type, amount, category, description);
+                        account.AddTransaction(transaction);
+                        Console.WriteLine($"\nТранзакция [{transaction.Id.ToString()[..8]}] успешно зафиксирована. Нажмите Enter...");
                     }
-                    else
+                    catch (Exception ex)
                     {
-                        currentBalance -= amount;
+                        Console.WriteLine($"\nОшибка операции: {ex.Message}. Нажмите Enter...");
                     }
-
-                    transactionCount++;
-                    Console.WriteLine("\nТранзакция успешно зафиксирована. Нажмите Enter...");
                     Console.ReadLine();
                     break;
 
                 case "2":
                     Console.WriteLine("\n=== Полная ведомость истории транзакций ===");
-                    if (transactionCount == 0)
+                    IReadOnlyList<Transaction> history = account.GetHistory();
+
+                    if (history.Count == 0)
                     {
                         Console.WriteLine("История транзакций пока пуста.");
                     }
                     else
                     {
-                        Console.WriteLine($"{"№",-4} | {"Тип",-11} | {"Сумма, ₽",14} | {"Категория",-18} | {"Примечание"}");
-                        Console.WriteLine(new string('-', 75));
+                        Console.WriteLine($"{"№",-4} | {"Дата и время",-16} | {"Тип",-11} | {"Сумма, ₽",14} | {"Категория",-18} | {"Примечание"}");
+                        Console.WriteLine(new string('-', 95));
 
-                        for (int i = 0; i < transactionCount; i++)
+                        for (int i = 0; i < history.Count; i++)
                         {
-                            string typeText = isIncome[i] ? "Начисление" : "Списание";
-                            string signedAmount = (isIncome[i] ? "+" : "-") + amounts[i].ToString("N2");
-                            Console.WriteLine($"{i + 1,-4} | {typeText,-11} | {signedAmount,14} | {categories[i],-18} | {descriptions[i]}");
+                            Transaction t = history[i];
+                            bool isIncome = t.Type == TransactionType.Income;
+                            string typeText = isIncome ? "Начисление" : "Списание";
+                            string signedAmount = (isIncome ? "+" : "-") + t.Amount.ToString("N2");
+
+                            Console.WriteLine($"{i + 1,-4} | {t.Date:dd.MM.yyyy HH:mm} | {typeText,-11} | {signedAmount,14} | {t.Category,-18} | {t.Description}");
                         }
                     }
                     Console.WriteLine("\nНажмите Enter для возврата в меню...");
@@ -137,7 +117,7 @@ internal class Program
 
                 case "3":
                     Console.Write("\nВведите ключевое слово для поиска по примечаниям: ");
-                    string keyword = Console.ReadLine();
+                    string keyword = Console.ReadLine() ?? string.Empty;
 
                     if (string.IsNullOrWhiteSpace(keyword))
                     {
@@ -146,15 +126,19 @@ internal class Program
                     else
                     {
                         Console.WriteLine($"\nРезультаты поиска по запросу «{keyword}»:");
+                        IReadOnlyList<Transaction> allTransactions = account.GetHistory();
                         bool found = false;
 
-                        for (int i = 0; i < transactionCount; i++)
+                        for (int i = 0; i < allTransactions.Count; i++)
                         {
-                            if (descriptions[i].Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                            Transaction t = allTransactions[i];
+                            if (t.Description.Contains(keyword, StringComparison.OrdinalIgnoreCase))
                             {
-                                string typeText = isIncome[i] ? "Начисление" : "Списание";
-                                string signedAmount = (isIncome[i] ? "+" : "-") + amounts[i].ToString("N2");
-                                Console.WriteLine($"{i + 1}. [{typeText}] {signedAmount} ₽ | {categories[i]} | {descriptions[i]}");
+                                bool isIncome = t.Type == TransactionType.Income;
+                                string typeText = isIncome ? "Начисление" : "Списание";
+                                string signedAmount = (isIncome ? "+" : "-") + t.Amount.ToString("N2");
+
+                                Console.WriteLine($"{i + 1}. [{t.Date:dd.MM.yyyy HH:mm}] [{typeText}] {signedAmount} ₽ | {t.Category} | {t.Description}");
                                 found = true;
                             }
                         }
@@ -171,7 +155,7 @@ internal class Program
                 case "4":
                     Console.WriteLine("\n=== Криптографический валидатор карт (ISO/IEC 7812) ===");
                     Console.Write("Введите номер банковской карты для проверки: ");
-                    string cardInput = Console.ReadLine();
+                    string cardInput = Console.ReadLine() ?? string.Empty;
 
                     bool isValid = IsValidCardNumber(cardInput);
                     Console.WriteLine($"Результат проверки: {(isValid ? "VALID (Карта подлинная)" : "INVALID (Ошибка номера карты)")}");
@@ -192,14 +176,12 @@ internal class Program
         }
     }
 
-    public static bool IsValidCardNumber(string cardNumber)
+    public static bool IsValidCardNumber(string? cardNumber)
     {
         if (string.IsNullOrWhiteSpace(cardNumber)) return false;
 
-        // 1. Замена пробелов и дефисов через Replace
         string cleaned = cardNumber.Replace(" ", "").Replace("-", "");
 
-        // 2. Промышленный лимит длины номера (от 13 до 19 символов)
         if (cleaned.Length < 13 || cleaned.Length > 19)
         {
             return false;
@@ -208,7 +190,6 @@ internal class Program
         int sum = 0;
         bool isSecondDigit = false;
 
-        // 3. Цикл for справа налево и перевод char в int через (c - '0')
         for (int i = cleaned.Length - 1; i >= 0; i--)
         {
             char c = cleaned[i];
@@ -219,7 +200,6 @@ internal class Program
 
             int digit = c - '0';
 
-            // 4. Удваиваем каждую вторую цифру; если результат > 9, вычитаем 9
             if (isSecondDigit)
             {
                 digit *= 2;
@@ -233,7 +213,6 @@ internal class Program
             isSecondDigit = !isSecondDigit;
         }
 
-        // 5. Проверка кратности контрольной суммы 10
         return sum % 10 == 0;
     }
 }
