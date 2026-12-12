@@ -10,15 +10,35 @@ internal class Program
     private static void Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        Console.Title = "FinTrack CLI — Управление счетом (ООП)";
+        Console.Title = "FinTrack CLI — Наследование и полиморфизм счетов";
 
-        Account account = new Account("Основной кошелек", 0m);
+        Console.WriteLine("=== Инициализация счета FinTrack ===");
+        Console.WriteLine("1. Дебетовый счет (строгий запрет ухода в минус)");
+        Console.WriteLine("2. Кредитный счет (овердрафт до 50 000 ₽, комиссия 1% при минусе)");
+
+        Account account;
+        while (true)
+        {
+            Console.Write("\nВыберите тип счета (1 или 2): ");
+            string accChoice = Console.ReadLine() ?? string.Empty;
+            if (accChoice == "1")
+            {
+                account = new DebitAccount("Дебетовая карта", 0m);
+                break;
+            }
+            if (accChoice == "2")
+            {
+                account = new CreditAccount("Кредитная карта", 0m);
+                break;
+            }
+            Console.WriteLine("Ошибка: введите 1 или 2.");
+        }
 
         bool isRunning = true;
         while (isRunning)
         {
             Console.Clear();
-            Console.WriteLine($"=== FinTrack CLI | Счет: {account.Title} ===");
+            Console.WriteLine($"=== FinTrack CLI | {account.Title} ({account.GetType().Name}) ===");
             Console.WriteLine($"Текущий остаток по счету: {account.Balance:N2} ₽");
             Console.WriteLine("------------------------------------------------");
             Console.WriteLine("1. Зафиксировать транзакцию");
@@ -45,13 +65,6 @@ internal class Program
 
                     TransactionType type = typeChoice == 1 ? TransactionType.Income : TransactionType.Expense;
 
-                    if (type == TransactionType.Expense && account.Balance <= 0)
-                    {
-                        Console.WriteLine("\nОшибка: на счете недостаточно средств для списания (баланс 0,00 ₽). Нажмите Enter...");
-                        Console.ReadLine();
-                        break;
-                    }
-
                     decimal amount;
                     while (true)
                     {
@@ -59,11 +72,6 @@ internal class Program
                         string amountInput = (Console.ReadLine() ?? string.Empty).Replace(',', '.');
                         if (decimal.TryParse(amountInput, NumberStyles.Number, CultureInfo.InvariantCulture, out amount) && amount > 0)
                         {
-                            if (type == TransactionType.Expense && amount > account.Balance)
-                            {
-                                Console.WriteLine($"Ошибка: недостаточно средств на счете (доступно: {account.Balance:N2} ₽).");
-                                continue;
-                            }
                             break;
                         }
                         Console.WriteLine("Ошибка: сумма должна быть строго больше нуля.");
@@ -77,13 +85,26 @@ internal class Program
 
                     try
                     {
+                        decimal balanceBefore = account.Balance;
                         Transaction transaction = new Transaction(type, amount, category, description);
                         account.AddTransaction(transaction);
-                        Console.WriteLine($"\nТранзакция [{transaction.Id.ToString()[..8]}] успешно зафиксирована. Нажмите Enter...");
+
+                        Console.WriteLine($"\nТранзакция [{transaction.Id.ToString()[..8]}] успешно зафиксирована.");
+
+                        if (type == TransactionType.Expense && account is CreditAccount && account.Balance < 0)
+                        {
+                            decimal actualSpent = balanceBefore - account.Balance;
+                            decimal feeCharged = actualSpent - amount;
+                            if (feeCharged > 0)
+                            {
+                                Console.WriteLine($"Удержана комиссия за овердрафт (1%): {feeCharged:N2} ₽");
+                            }
+                        }
+                        Console.WriteLine("Нажмите Enter...");
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine($"\nОшибка операции: {ex.Message}. Нажмите Enter...");
+                        Console.WriteLine($"\nОшибка операции: {ex.Message}\nНажмите Enter...");
                     }
                     Console.ReadLine();
                     break;

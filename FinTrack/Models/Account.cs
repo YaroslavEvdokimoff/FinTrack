@@ -5,18 +5,27 @@ namespace FinTrack.Models;
 
 public class Account
 {
-    // Полное скрытие внутренней коллекции от внешнего изменения
     private readonly List<Transaction> _transactions = new();
 
     public string Title { get; set; }
-
-    // Баланс защищен инкапсуляцией — извне его изменить нельзя, только прочитать
-    public decimal Balance { get; private set; }
+    public decimal Balance { get; protected set; }
 
     public Account(string title, decimal initialBalance = 0m)
     {
-        Title = string.IsNullOrWhiteSpace(title) ? "Основной счет" : title;
+        Title = string.IsNullOrWhiteSpace(title) ? "Базовый счет" : title;
         Balance = initialBalance;
+    }
+
+    public virtual bool Withdraw(decimal amount)
+    {
+        if (amount <= 0) return false;
+        Balance -= amount;
+        return true;
+    }
+
+    public void Deposit(decimal amount)
+    {
+        if (amount > 0) Balance += amount;
     }
 
     public void AddTransaction(Transaction transaction)
@@ -26,23 +35,20 @@ public class Account
             throw new ArgumentNullException(nameof(transaction), "Транзакция не может быть null.");
         }
 
-        if (transaction.Type == TransactionType.Expense && transaction.Amount > Balance)
-        {
-            throw new InvalidOperationException($"Недостаточно средств на счете (доступно: {Balance:N2} ₽).");
-        }
-
-        _transactions.Add(transaction);
-
         if (transaction.Type == TransactionType.Income)
         {
-            Balance += transaction.Amount;
+            Deposit(transaction.Amount);
+            _transactions.Add(transaction);
         }
         else
         {
-            Balance -= transaction.Amount;
+            if (!Withdraw(transaction.Amount))
+            {
+                throw new InvalidOperationException("Операция отклонена: недостаточно средств или превышен кредитный лимит.");
+            }
+            _transactions.Add(transaction);
         }
     }
 
-    // Безопасный возврат коллекции только для чтения
     public IReadOnlyList<Transaction> GetHistory() => _transactions.AsReadOnly();
 }
