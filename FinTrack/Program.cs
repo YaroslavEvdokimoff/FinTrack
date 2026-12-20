@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using FinTrack.Factories;
 using FinTrack.Models;
 
 namespace FinTrack;
@@ -10,41 +11,43 @@ internal class Program
     private static void Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        Console.Title = "FinTrack CLI — Наследование и полиморфизм счетов";
+        Console.Title = "FinTrack CLI — Паттерны Стратегия и Фабрика";
 
         Console.WriteLine("=== Инициализация счета FinTrack ===");
         Console.WriteLine("1. Дебетовый счет (строгий запрет ухода в минус)");
         Console.WriteLine("2. Кредитный счет (овердрафт до 50 000 ₽, комиссия 1% при минусе)");
 
-        Account account;
+        IWithdrawalStrategy initialStrategy;
         while (true)
         {
             Console.Write("\nВыберите тип счета (1 или 2): ");
             string accChoice = Console.ReadLine() ?? string.Empty;
-            if (accChoice == "1")
+            try
             {
-                account = new DebitAccount("Дебетовая карта", 0m);
+                initialStrategy = AccountStrategyFactory.CreateStrategy(accChoice);
                 break;
             }
-            if (accChoice == "2")
+            catch (ArgumentException ex)
             {
-                account = new CreditAccount("Кредитная карта", 0m);
-                break;
+                Console.WriteLine($"Ошибка: {ex.Message}");
             }
-            Console.WriteLine("Ошибка: введите 1 или 2.");
         }
+
+        Account account = new Account("Основной счет", 0m, initialStrategy);
 
         bool isRunning = true;
         while (isRunning)
         {
             Console.Clear();
-            Console.WriteLine($"=== FinTrack CLI | {account.Title} ({account.GetType().Name}) ===");
+            Console.WriteLine($"=== FinTrack CLI | {account.Title} ===");
+            Console.WriteLine($"Режим: {account.WithdrawalStrategy.StrategyName}");
             Console.WriteLine($"Текущий остаток по счету: {account.Balance:N2} ₽");
             Console.WriteLine("------------------------------------------------");
             Console.WriteLine("1. Зафиксировать транзакцию");
             Console.WriteLine("2. Вывести полную ведомость истории");
             Console.WriteLine("3. Контекстный поиск по примечаниям");
             Console.WriteLine("4. Валидация банковской карты (Алгоритм Луна)");
+            Console.WriteLine("5. Изменить тип счета (смена стратегии)");
             Console.WriteLine("0. Завершить сессию");
             Console.Write("\nВыберите пункт меню: ");
 
@@ -91,7 +94,7 @@ internal class Program
 
                         Console.WriteLine($"\nТранзакция [{transaction.Id.ToString()[..8]}] успешно зафиксирована.");
 
-                        if (type == TransactionType.Expense && account is CreditAccount && account.Balance < 0)
+                        if (type == TransactionType.Expense && account.WithdrawalStrategy is CreditWithLimitStrategy && account.Balance < 0)
                         {
                             decimal actualSpent = balanceBefore - account.Balance;
                             decimal feeCharged = actualSpent - amount;
@@ -182,6 +185,27 @@ internal class Program
                     Console.WriteLine($"Результат проверки: {(isValid ? "VALID (Карта подлинная)" : "INVALID (Ошибка номера карты)")}");
 
                     Console.WriteLine("\nНажмите Enter для возврата в меню...");
+                    Console.ReadLine();
+                    break;
+
+                case "5":
+                    Console.WriteLine("\n=== Смена типа счета ===");
+                    Console.WriteLine("1. Дебетовый счет (без овердрафта)");
+                    Console.WriteLine("2. Кредитный счет (овердрафт до 50 000 ₽, комиссия 1%)");
+                    Console.Write("Выберите новый тип счета (1 или 2): ");
+                    string newChoice = Console.ReadLine() ?? string.Empty;
+
+                    try
+                    {
+                        IWithdrawalStrategy newStrategy = AccountStrategyFactory.CreateStrategy(newChoice);
+                        account.ChangeStrategy(newStrategy);
+                        Console.WriteLine($"Тип счета успешно изменен на: {account.WithdrawalStrategy.StrategyName}");
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        Console.WriteLine($"Ошибка: {ex.Message}");
+                    }
+                    Console.WriteLine("Нажмите Enter...");
                     Console.ReadLine();
                     break;
 

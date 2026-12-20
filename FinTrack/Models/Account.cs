@@ -8,19 +8,39 @@ public class Account
     private readonly List<Transaction> _transactions = new();
 
     public string Title { get; set; }
-    public decimal Balance { get; protected set; }
+    public decimal Balance { get; private set; }
+    public IWithdrawalStrategy WithdrawalStrategy { get; private set; }
 
-    public Account(string title, decimal initialBalance = 0m)
+    public Account(string title, decimal initialBalance, IWithdrawalStrategy strategy)
     {
-        Title = string.IsNullOrWhiteSpace(title) ? "Базовый счет" : title;
+        Title = string.IsNullOrWhiteSpace(title) ? "Новый счет" : title;
         Balance = initialBalance;
+        WithdrawalStrategy = strategy ?? throw new ArgumentNullException(nameof(strategy));
     }
 
-    public virtual bool Withdraw(decimal amount)
+    public void ChangeStrategy(IWithdrawalStrategy newStrategy)
+    {
+        if (newStrategy == null)
+        {
+            throw new ArgumentNullException(nameof(newStrategy), "Новая стратегия не может быть null.");
+        }
+
+        WithdrawalStrategy = newStrategy;
+    }
+
+    public bool Withdraw(decimal amount)
     {
         if (amount <= 0) return false;
-        Balance -= amount;
-        return true;
+
+        decimal tempBalance = Balance;
+
+        if (WithdrawalStrategy.TryWithdraw(ref tempBalance, amount))
+        {
+            Balance = tempBalance;
+            return true;
+        }
+
+        return false;
     }
 
     public void Deposit(decimal amount)
