@@ -2,9 +2,11 @@
 using System.Collections.Generic;
 using System.Globalization;
 using FinTrack.Diagnostics;
+using FinTrack.Events;
 using FinTrack.Factories;
 using FinTrack.Models;
 using FinTrack.Models.Decorators;
+using FinTrack.Services;
 using FinTrack.Storage;
 
 namespace FinTrack;
@@ -14,15 +16,17 @@ internal class Program
     private static void Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        Console.Title = "FinTrack CLI — Исключения и логирование (IDisposable)";
+        Console.Title = "FinTrack CLI — События и LINQ-аналитика";
 
         using FileLogger logger = new();
 
         IRepository<Account> accountRepository = new InMemoryRepository<Account>();
         Dictionary<string, Account> accountsByName = new(StringComparer.OrdinalIgnoreCase);
+        AnalyticsService analyticsService = new();
 
         Console.WriteLine("=== Инициализация первого счета FinTrack ===");
         Account activeAccount = CreateAccountInteractive();
+        SubscribeToAccountEvents(activeAccount);
         accountRepository.Add(activeAccount);
         accountsByName[activeAccount.Title] = activeAccount;
 
@@ -47,6 +51,7 @@ internal class Program
             Console.WriteLine("6. Создать новый счет");
             Console.WriteLine("7. Переключить активный счет (поиск по имени)");
             Console.WriteLine("8. Выпустить банковскую карту к текущему счету (Декоратор)");
+            Console.WriteLine("9. Аналитика расходов по счету (LINQ)");
             Console.WriteLine("0. Завершить сессию");
             Console.Write("\nВыберите пункт меню: ");
 
@@ -226,6 +231,7 @@ internal class Program
                     }
                     else
                     {
+                        SubscribeToAccountEvents(newAccount);
                         accountRepository.Add(newAccount);
                         accountsByName[newAccount.Title] = newAccount;
                         activeAccount = newAccount;
@@ -266,6 +272,7 @@ internal class Program
                     try
                     {
                         BankCardDecorator decorated = new BankCardDecorator(activeAccount, newCardNumber);
+                        SubscribeToAccountEvents(decorated);
                         activeAccount = decorated;
                         accountsByName[activeAccount.Title] = decorated;
 
@@ -289,6 +296,32 @@ internal class Program
                     Console.ReadLine();
                     break;
 
+                case "9":
+                    Console.WriteLine($"\n=== Аналитика расходов (LINQ) | Счет: {activeAccount.Title} ===");
+                    IReadOnlyList<Transaction> accountHistory = activeAccount.GetHistory();
+
+                    decimal averageExpense = analyticsService.GetAverageExpense(accountHistory);
+                    Dictionary<string, decimal> topCategories = analyticsService.GetTopExpenseCategories(accountHistory, 3);
+
+                    if (topCategories.Count == 0)
+                    {
+                        Console.WriteLine("Расходов по этому счету пока не зафиксировано.");
+                    }
+                    else
+                    {
+                        Console.WriteLine($"Средний чек расхода: {averageExpense:N2} ₽\n");
+                        Console.WriteLine("Топ-3 категории расходов:");
+                        int rank = 1;
+                        foreach (var kvp in topCategories)
+                        {
+                            Console.WriteLine($"{rank}. {kvp.Key} — {kvp.Value:N2} ₽");
+                            rank++;
+                        }
+                    }
+                    Console.WriteLine("\nНажмите Enter для возврата в меню...");
+                    Console.ReadLine();
+                    break;
+
                 case "0":
                     isRunning = false;
                     break;
@@ -299,6 +332,20 @@ internal class Program
                     break;
             }
         }
+    }
+
+    private static void SubscribeToAccountEvents(Account account)
+    {
+        account.OnTransactionProcessed += (sender, e) =>
+        {
+            string operationType = e.IsExpense ? "Списание" : "Зачисление";
+            Console.WriteLine($"\n[PUSH-УВЕДОМЛЕНИЕ] {operationType}: {e.Amount:N2} ₽ | Категория: {e.Category} ({e.Description})");
+
+            if (e.IsExpense && e.Amount >= 10000m)
+            {
+                Console.WriteLine("[ВНИМАНИЕ] Зафиксирована крупная расходная операция (от 10 000 ₽)!");
+            }
+        };
     }
 
     private static Account CreateAccountInteractive()

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using FinTrack.Diagnostics;
+using FinTrack.Events;
 using FinTrack.Storage;
 
 namespace FinTrack.Models;
@@ -13,6 +14,8 @@ public class Account : IEntity
     public string Title { get; set; }
     public decimal Balance { get; private set; }
     public IWithdrawalStrategy WithdrawalStrategy { get; private set; }
+
+    public event EventHandler<TransactionEventArgs>? OnTransactionProcessed;
 
     public Account(string title, decimal initialBalance, IWithdrawalStrategy strategy)
     {
@@ -60,6 +63,7 @@ public class Account : IEntity
         {
             Deposit(transaction.Amount);
             _transactions.Add(transaction);
+            OnTransactionProcessed?.Invoke(this, new TransactionEventArgs(transaction.Amount, transaction.Category, transaction.Description, false));
         }
         else
         {
@@ -68,6 +72,7 @@ public class Account : IEntity
                 throw new InsufficientFundsException(Title, Balance, transaction.Amount);
             }
             _transactions.Add(transaction);
+            OnTransactionProcessed?.Invoke(this, new TransactionEventArgs(transaction.Amount, transaction.Category, transaction.Description, true));
         }
     }
 
