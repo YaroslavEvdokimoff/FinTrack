@@ -1,4 +1,5 @@
 using System;
+using FinTrack.Diagnostics;
 
 namespace FinTrack.Models.Decorators;
 
@@ -11,19 +12,17 @@ public class BankCardDecorator : AccountDecorator
         if (string.IsNullOrWhiteSpace(cardNumber))
             throw new ArgumentException("Номер карты не может быть пустым.", nameof(cardNumber));
 
-        if (Program.IsValidCardNumber(cardNumber))
+        if (!Program.IsValidCardNumber(cardNumber))
         {
-            CardNumber = cardNumber.Replace(" ", "").Replace("-", "");
+            throw new InvalidCardNumberException(cardNumber);
         }
-        else
-        {
-            CardNumber = "INVALID-CARD";
-        }
+
+        CardNumber = cardNumber.Replace(" ", "").Replace("-", "");
     }
 
     public string GetMaskedNumber()
     {
-        if (CardNumber == "INVALID-CARD" || CardNumber.Length < 4)
+        if (CardNumber.Length < 4)
         {
             return CardNumber;
         }

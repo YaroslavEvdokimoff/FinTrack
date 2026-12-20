@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using FinTrack.Diagnostics;
 using FinTrack.Factories;
 using FinTrack.Models;
 using FinTrack.Models.Decorators;
@@ -13,7 +14,9 @@ internal class Program
     private static void Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        Console.Title = "FinTrack CLI — Коллекции, Generics и Декоратор";
+        Console.Title = "FinTrack CLI — Исключения и логирование (IDisposable)";
+
+        using FileLogger logger = new();
 
         IRepository<Account> accountRepository = new InMemoryRepository<Account>();
         Dictionary<string, Account> accountsByName = new(StringComparer.OrdinalIgnoreCase);
@@ -101,8 +104,16 @@ internal class Program
                         }
                         Console.WriteLine("Нажмите Enter...");
                     }
+                    catch (InsufficientFundsException ex)
+                    {
+                        logger.LogError($"Списание со счета '{activeAccount.Title}'", ex);
+                        Console.WriteLine($"\nОтказ в операции: {ex.Message}");
+                        Console.WriteLine($"(Запрошено: {ex.AttemptedAmount:N2} ₽, доступно: {ex.CurrentBalance:N2} ₽)");
+                        Console.WriteLine("Инцидент записан в журнал ошибок. Нажмите Enter...");
+                    }
                     catch (Exception ex)
                     {
+                        logger.LogError("Фиксация транзакции", ex);
                         Console.WriteLine($"\nОшибка операции: {ex.Message}\nНажмите Enter...");
                     }
                     Console.ReadLine();
@@ -199,6 +210,7 @@ internal class Program
                     }
                     catch (ArgumentException ex)
                     {
+                        logger.LogError($"Смена стратегии счета '{activeAccount.Title}'", ex);
                         Console.WriteLine($"Ошибка: {ex.Message}");
                     }
                     Console.WriteLine("Нажмите Enter...");
@@ -262,8 +274,15 @@ internal class Program
 
                         Console.WriteLine($"Карта привязана к счету «{activeAccount.Title}»: {decorated.GetMaskedNumber()}");
                     }
+                    catch (InvalidCardNumberException ex)
+                    {
+                        logger.LogError($"Выпуск карты к счету '{activeAccount.Title}'", ex);
+                        Console.WriteLine($"Ошибка валидации карты: {ex.Message}");
+                        Console.WriteLine("Инцидент записан в журнал ошибок.");
+                    }
                     catch (ArgumentException ex)
                     {
+                        logger.LogError($"Выпуск карты к счету '{activeAccount.Title}'", ex);
                         Console.WriteLine($"Ошибка: {ex.Message}");
                     }
                     Console.WriteLine("Нажмите Enter...");

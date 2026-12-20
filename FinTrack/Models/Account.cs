@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FinTrack.Diagnostics;
 using FinTrack.Storage;
 
 namespace FinTrack.Models;
@@ -64,7 +65,7 @@ public class Account : IEntity
         {
             if (!Withdraw(transaction.Amount))
             {
-                throw new InvalidOperationException("Операция отклонена: недостаточно средств или превышен кредитный лимит.");
+                throw new InsufficientFundsException(Title, Balance, transaction.Amount);
             }
             _transactions.Add(transaction);
         }
