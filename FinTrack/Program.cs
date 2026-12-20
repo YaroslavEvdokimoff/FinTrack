@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using FinTrack.Factories;
 using FinTrack.Models;
+using FinTrack.Models.Decorators;
+using FinTrack.Storage;
 
 namespace FinTrack;
 
@@ -11,43 +13,37 @@ internal class Program
     private static void Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        Console.Title = "FinTrack CLI — Паттерны Стратегия и Фабрика";
+        Console.Title = "FinTrack CLI — Коллекции, Generics и Декоратор";
 
-        Console.WriteLine("=== Инициализация счета FinTrack ===");
-        Console.WriteLine("1. Дебетовый счет (строгий запрет ухода в минус)");
-        Console.WriteLine("2. Кредитный счет (овердрафт до 50 000 ₽, комиссия 1% при минусе)");
+        IRepository<Account> accountRepository = new InMemoryRepository<Account>();
+        Dictionary<string, Account> accountsByName = new(StringComparer.OrdinalIgnoreCase);
 
-        IWithdrawalStrategy initialStrategy;
-        while (true)
-        {
-            Console.Write("\nВыберите тип счета (1 или 2): ");
-            string accChoice = Console.ReadLine() ?? string.Empty;
-            try
-            {
-                initialStrategy = AccountStrategyFactory.CreateStrategy(accChoice);
-                break;
-            }
-            catch (ArgumentException ex)
-            {
-                Console.WriteLine($"Ошибка: {ex.Message}");
-            }
-        }
-
-        Account account = new Account("Основной счет", 0m, initialStrategy);
+        Console.WriteLine("=== Инициализация первого счета FinTrack ===");
+        Account activeAccount = CreateAccountInteractive();
+        accountRepository.Add(activeAccount);
+        accountsByName[activeAccount.Title] = activeAccount;
 
         bool isRunning = true;
         while (isRunning)
         {
             Console.Clear();
-            Console.WriteLine($"=== FinTrack CLI | {account.Title} ===");
-            Console.WriteLine($"Режим: {account.WithdrawalStrategy.StrategyName}");
-            Console.WriteLine($"Текущий остаток по счету: {account.Balance:N2} ₽");
+            Console.WriteLine($"=== FinTrack CLI | Активный счет: {activeAccount.Title} ===");
+            Console.WriteLine($"Режим: {activeAccount.WithdrawalStrategy.StrategyName}");
+            if (activeAccount is BankCardDecorator cardAccount)
+            {
+                Console.WriteLine($"Привязанная карта: {cardAccount.GetMaskedNumber()}");
+            }
+            Console.WriteLine($"Текущий остаток по счету: {activeAccount.Balance:N2} ₽");
+            Console.WriteLine($"Всего счетов в системе: {accountsByName.Count}");
             Console.WriteLine("------------------------------------------------");
             Console.WriteLine("1. Зафиксировать транзакцию");
             Console.WriteLine("2. Вывести полную ведомость истории");
             Console.WriteLine("3. Контекстный поиск по примечаниям");
             Console.WriteLine("4. Валидация банковской карты (Алгоритм Луна)");
             Console.WriteLine("5. Изменить тип счета (смена стратегии)");
+            Console.WriteLine("6. Создать новый счет");
+            Console.WriteLine("7. Переключить активный счет (поиск по имени)");
+            Console.WriteLine("8. Выпустить банковскую карту к текущему счету (Декоратор)");
             Console.WriteLine("0. Завершить сессию");
             Console.Write("\nВыберите пункт меню: ");
 
@@ -88,15 +84,15 @@ internal class Program
 
                     try
                     {
-                        decimal balanceBefore = account.Balance;
+                        decimal balanceBefore = activeAccount.Balance;
                         Transaction transaction = new Transaction(type, amount, category, description);
-                        account.AddTransaction(transaction);
+                        activeAccount.AddTransaction(transaction);
 
                         Console.WriteLine($"\nТранзакция [{transaction.Id.ToString()[..8]}] успешно зафиксирована.");
 
-                        if (type == TransactionType.Expense && account.WithdrawalStrategy is CreditWithLimitStrategy && account.Balance < 0)
+                        if (type == TransactionType.Expense && activeAccount.WithdrawalStrategy is CreditWithLimitStrategy && activeAccount.Balance < 0)
                         {
-                            decimal actualSpent = balanceBefore - account.Balance;
+                            decimal actualSpent = balanceBefore - activeAccount.Balance;
                             decimal feeCharged = actualSpent - amount;
                             if (feeCharged > 0)
                             {
@@ -114,7 +110,7 @@ internal class Program
 
                 case "2":
                     Console.WriteLine("\n=== Полная ведомость истории транзакций ===");
-                    IReadOnlyList<Transaction> history = account.GetHistory();
+                    IReadOnlyList<Transaction> history = activeAccount.GetHistory();
 
                     if (history.Count == 0)
                     {
@@ -150,7 +146,7 @@ internal class Program
                     else
                     {
                         Console.WriteLine($"\nРезультаты поиска по запросу «{keyword}»:");
-                        IReadOnlyList<Transaction> allTransactions = account.GetHistory();
+                        IReadOnlyList<Transaction> allTransactions = activeAccount.GetHistory();
                         bool found = false;
 
                         for (int i = 0; i < allTransactions.Count; i++)
@@ -198,8 +194,73 @@ internal class Program
                     try
                     {
                         IWithdrawalStrategy newStrategy = AccountStrategyFactory.CreateStrategy(newChoice);
-                        account.ChangeStrategy(newStrategy);
-                        Console.WriteLine($"Тип счета успешно изменен на: {account.WithdrawalStrategy.StrategyName}");
+                        activeAccount.ChangeStrategy(newStrategy);
+                        Console.WriteLine($"Тип счета успешно изменен на: {activeAccount.WithdrawalStrategy.StrategyName}");
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        Console.WriteLine($"Ошибка: {ex.Message}");
+                    }
+                    Console.WriteLine("Нажмите Enter...");
+                    Console.ReadLine();
+                    break;
+
+                case "6":
+                    Console.WriteLine("\n=== Создание нового счета ===");
+                    Account newAccount = CreateAccountInteractive();
+                    if (accountsByName.ContainsKey(newAccount.Title))
+                    {
+                        Console.WriteLine($"Ошибка: счет с названием «{newAccount.Title}» уже существует.");
+                    }
+                    else
+                    {
+                        accountRepository.Add(newAccount);
+                        accountsByName[newAccount.Title] = newAccount;
+                        activeAccount = newAccount;
+                        Console.WriteLine($"Счет «{activeAccount.Title}» создан и выбран активным.");
+                    }
+                    Console.WriteLine("Нажмите Enter...");
+                    Console.ReadLine();
+                    break;
+
+                case "7":
+                    Console.WriteLine("\n=== Доступные счета ===");
+                    foreach (var acc in accountRepository.GetAll())
+                    {
+                        string cardTag = acc is BankCardDecorator card ? $" | Карта: {card.GetMaskedNumber()}" : "";
+                        Console.WriteLine($"- {acc.Title} ({acc.Balance:N2} ₽){cardTag}");
+                    }
+                    Console.Write("\nВведите название счета для переключения: ");
+                    string searchTitle = Console.ReadLine() ?? string.Empty;
+
+                    if (accountsByName.TryGetValue(searchTitle, out Account? foundAccount))
+                    {
+                        activeAccount = foundAccount;
+                        Console.WriteLine($"Активный счет переключен на «{activeAccount.Title}».");
+                    }
+                    else
+                    {
+                        Console.WriteLine("Счет с таким названием не найден.");
+                    }
+                    Console.WriteLine("Нажмите Enter...");
+                    Console.ReadLine();
+                    break;
+
+                case "8":
+                    Console.WriteLine("\n=== Выпуск банковской карты (Декоратор) ===");
+                    Console.Write("Введите номер карты (например, 4111 1111 1111 1111): ");
+                    string newCardNumber = Console.ReadLine() ?? string.Empty;
+
+                    try
+                    {
+                        BankCardDecorator decorated = new BankCardDecorator(activeAccount, newCardNumber);
+                        activeAccount = decorated;
+                        accountsByName[activeAccount.Title] = decorated;
+
+                        accountRepository.Remove(decorated.Id);
+                        accountRepository.Add(decorated);
+
+                        Console.WriteLine($"Карта привязана к счету «{activeAccount.Title}»: {decorated.GetMaskedNumber()}");
                     }
                     catch (ArgumentException ex)
                     {
@@ -219,6 +280,34 @@ internal class Program
                     break;
             }
         }
+    }
+
+    private static Account CreateAccountInteractive()
+    {
+        Console.Write("Введите название счета (например, Основной, Заначка, Кредитка): ");
+        string title = Console.ReadLine() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(title)) title = "Основной счет";
+
+        Console.WriteLine("1. Дебетовый счет (строгий запрет ухода в минус)");
+        Console.WriteLine("2. Кредитный счет (овердрафт до 50 000 ₽, комиссия 1% при минусе)");
+
+        IWithdrawalStrategy strategy;
+        while (true)
+        {
+            Console.Write("Выберите тип счета (1 или 2): ");
+            string accChoice = Console.ReadLine() ?? string.Empty;
+            try
+            {
+                strategy = AccountStrategyFactory.CreateStrategy(accChoice);
+                break;
+            }
+            catch (ArgumentException ex)
+            {
+                Console.WriteLine($"Ошибка: {ex.Message}");
+            }
+        }
+
+        return new Account(title, 0m, strategy);
     }
 
     public static bool IsValidCardNumber(string? cardNumber)

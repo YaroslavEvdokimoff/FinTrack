@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using FinTrack.Storage;
 
 namespace FinTrack.Models;
 
-public class Account
+public class Account : IEntity
 {
     private readonly List<Transaction> _transactions = new();
 
+    public Guid Id { get; init; } = Guid.NewGuid();
     public string Title { get; set; }
     public decimal Balance { get; private set; }
     public IWithdrawalStrategy WithdrawalStrategy { get; private set; }
@@ -33,13 +35,11 @@ public class Account
         if (amount <= 0) return false;
 
         decimal tempBalance = Balance;
-
         if (WithdrawalStrategy.TryWithdraw(ref tempBalance, amount))
         {
             Balance = tempBalance;
             return true;
         }
-
         return false;
     }
 
