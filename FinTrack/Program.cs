@@ -16,19 +16,38 @@ internal class Program
     private static void Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        Console.Title = "FinTrack CLI — События и LINQ-аналитика";
+        Console.Title = "FinTrack CLI — Полиморфная JSON-сериализация";
 
         using FileLogger logger = new();
 
         IRepository<Account> accountRepository = new InMemoryRepository<Account>();
         Dictionary<string, Account> accountsByName = new(StringComparer.OrdinalIgnoreCase);
         AnalyticsService analyticsService = new();
+        JsonStorageService jsonStorage = new("wallet_database.json");
 
-        Console.WriteLine("=== Инициализация первого счета FinTrack ===");
-        Account activeAccount = CreateAccountInteractive();
-        SubscribeToAccountEvents(activeAccount);
-        accountRepository.Add(activeAccount);
-        accountsByName[activeAccount.Title] = activeAccount;
+        Account activeAccount;
+        List<Account> loadedAccounts = jsonStorage.LoadWalletState();
+
+        if (loadedAccounts.Count > 0)
+        {
+            foreach (Account acc in loadedAccounts)
+            {
+                SubscribeToAccountEvents(acc);
+                accountRepository.Add(acc);
+                accountsByName[acc.Title] = acc;
+            }
+            activeAccount = loadedAccounts[0];
+            Console.WriteLine($"Загружено счетов из wallet_database.json: {loadedAccounts.Count}. Нажмите Enter...");
+            Console.ReadLine();
+        }
+        else
+        {
+            Console.WriteLine("=== Инициализация первого счета FinTrack ===");
+            activeAccount = CreateAccountInteractive();
+            SubscribeToAccountEvents(activeAccount);
+            accountRepository.Add(activeAccount);
+            accountsByName[activeAccount.Title] = activeAccount;
+        }
 
         bool isRunning = true;
         while (isRunning)
@@ -52,7 +71,8 @@ internal class Program
             Console.WriteLine("7. Переключить активный счет (поиск по имени)");
             Console.WriteLine("8. Выпустить банковскую карту к текущему счету (Декоратор)");
             Console.WriteLine("9. Аналитика расходов по счету (LINQ)");
-            Console.WriteLine("0. Завершить сессию");
+            Console.WriteLine("10. Сохранить состояние кошелька в JSON");
+            Console.WriteLine("0. Сохранить и завершить сессию");
             Console.Write("\nВыберите пункт меню: ");
 
             string choice = Console.ReadLine() ?? string.Empty;
@@ -322,7 +342,30 @@ internal class Program
                     Console.ReadLine();
                     break;
 
+                case "10":
+                    try
+                    {
+                        jsonStorage.SaveWalletState(accountRepository.GetAll());
+                        Console.WriteLine("\nСостояние счетов успешно сохранено в wallet_database.json! Нажмите Enter...");
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogError("Сохранение в JSON", ex);
+                        Console.WriteLine($"\nОшибка при сохранении: {ex.Message}\nНажмите Enter...");
+                    }
+                    Console.ReadLine();
+                    break;
+
                 case "0":
+                    try
+                    {
+                        jsonStorage.SaveWalletState(accountRepository.GetAll());
+                        Console.WriteLine("Данные сохранены в wallet_database.json.");
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogError("Автосохранение при выходе", ex);
+                    }
                     isRunning = false;
                     break;
 

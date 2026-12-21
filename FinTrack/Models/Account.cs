@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using FinTrack.Diagnostics;
 using FinTrack.Events;
 using FinTrack.Storage;
@@ -8,20 +9,26 @@ namespace FinTrack.Models;
 
 public class Account : IEntity
 {
-    private readonly List<Transaction> _transactions = new();
+    [JsonInclude]
+    public List<Transaction> Transactions { get; private set; } = new();
 
     public Guid Id { get; init; } = Guid.NewGuid();
     public string Title { get; set; }
+
+    [JsonInclude]
     public decimal Balance { get; private set; }
+
+    [JsonInclude]
     public IWithdrawalStrategy WithdrawalStrategy { get; private set; }
 
     public event EventHandler<TransactionEventArgs>? OnTransactionProcessed;
 
-    public Account(string title, decimal initialBalance, IWithdrawalStrategy strategy)
+    [JsonConstructor]
+    public Account(string title, decimal balance, IWithdrawalStrategy withdrawalStrategy)
     {
         Title = string.IsNullOrWhiteSpace(title) ? "Новый счет" : title;
-        Balance = initialBalance;
-        WithdrawalStrategy = strategy ?? throw new ArgumentNullException(nameof(strategy));
+        Balance = balance;
+        WithdrawalStrategy = withdrawalStrategy ?? throw new ArgumentNullException(nameof(withdrawalStrategy));
     }
 
     public void ChangeStrategy(IWithdrawalStrategy newStrategy)
@@ -62,7 +69,7 @@ public class Account : IEntity
         if (transaction.Type == TransactionType.Income)
         {
             Deposit(transaction.Amount);
-            _transactions.Add(transaction);
+            Transactions.Add(transaction);
             OnTransactionProcessed?.Invoke(this, new TransactionEventArgs(transaction.Amount, transaction.Category, transaction.Description, false));
         }
         else
@@ -71,10 +78,10 @@ public class Account : IEntity
             {
                 throw new InsufficientFundsException(Title, Balance, transaction.Amount);
             }
-            _transactions.Add(transaction);
+            Transactions.Add(transaction);
             OnTransactionProcessed?.Invoke(this, new TransactionEventArgs(transaction.Amount, transaction.Category, transaction.Description, true));
         }
     }
 
-    public IReadOnlyList<Transaction> GetHistory() => _transactions.AsReadOnly();
+    public IReadOnlyList<Transaction> GetHistory() => Transactions.AsReadOnly();
 }
