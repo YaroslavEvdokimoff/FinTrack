@@ -1,6 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using FinTrack.Diagnostics;
 using FinTrack.Events;
 using FinTrack.Factories;
@@ -13,31 +16,33 @@ namespace FinTrack;
 
 internal class Program
 {
-    private static void Main(string[] args)
+    private static async Task Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        Console.Title = "FinTrack CLI — Полиморфная JSON-сериализация";
+        Console.Title = "FinTrack CLI — Финальная версия (Модули 1–10)";
 
         using FileLogger logger = new();
+        using HttpClient httpClient = new();
 
         IRepository<Account> accountRepository = new InMemoryRepository<Account>();
         Dictionary<string, Account> accountsByName = new(StringComparer.OrdinalIgnoreCase);
         AnalyticsService analyticsService = new();
         JsonStorageService jsonStorage = new("wallet_database.json");
+        CurrencyRateService currencyService = new(httpClient);
 
         Account activeAccount;
-        List<Account> loadedAccounts = jsonStorage.LoadWalletState();
+        List<Account> savedAccounts = jsonStorage.LoadWalletState();
 
-        if (loadedAccounts.Count > 0)
+        if (savedAccounts.Count > 0)
         {
-            foreach (Account acc in loadedAccounts)
+            foreach (var acc in savedAccounts)
             {
                 SubscribeToAccountEvents(acc);
                 accountRepository.Add(acc);
                 accountsByName[acc.Title] = acc;
             }
-            activeAccount = loadedAccounts[0];
-            Console.WriteLine($"Загружено счетов из wallet_database.json: {loadedAccounts.Count}. Нажмите Enter...");
+            activeAccount = savedAccounts[0];
+            Console.WriteLine($"Загружено счетов из wallet_database.json: {savedAccounts.Count}. Нажмите Enter...");
             Console.ReadLine();
         }
         else
@@ -53,13 +58,13 @@ internal class Program
         while (isRunning)
         {
             Console.Clear();
-            Console.WriteLine($"=== FinTrack CLI | Активный счет: {activeAccount.Title} ===");
+            Console.WriteLine($"=== FinTrack CLI | Активный счет: {activeAccount.Title} ({activeAccount.Currency}) ===");
             Console.WriteLine($"Режим: {activeAccount.WithdrawalStrategy.StrategyName}");
             if (activeAccount is BankCardDecorator cardAccount)
             {
                 Console.WriteLine($"Привязанная карта: {cardAccount.GetMaskedNumber()}");
             }
-            Console.WriteLine($"Текущий остаток по счету: {activeAccount.Balance:N2} ₽");
+            Console.WriteLine($"Текущий остаток по счету: {activeAccount.Balance:N2} {activeAccount.Currency}");
             Console.WriteLine($"Всего счетов в системе: {accountsByName.Count}");
             Console.WriteLine("------------------------------------------------");
             Console.WriteLine("1. Зафиксировать транзакцию");
@@ -72,6 +77,7 @@ internal class Program
             Console.WriteLine("8. Выпустить банковскую карту к текущему счету (Декоратор)");
             Console.WriteLine("9. Аналитика расходов по счету (LINQ)");
             Console.WriteLine("10. Сохранить состояние кошелька в JSON");
+            Console.WriteLine("11. Курсы валют ЦБ РФ и оценка капитала в RUB (Async)");
             Console.WriteLine("0. Сохранить и завершить сессию");
             Console.Write("\nВыберите пункт меню: ");
 
@@ -95,7 +101,7 @@ internal class Program
                     decimal amount;
                     while (true)
                     {
-                        Console.Write("Сумма транзакции (руб.): ");
+                        Console.Write($"Сумма транзакции ({activeAccount.Currency}): ");
                         string amountInput = (Console.ReadLine() ?? string.Empty).Replace(',', '.');
                         if (decimal.TryParse(amountInput, NumberStyles.Number, CultureInfo.InvariantCulture, out amount) && amount > 0)
                         {
@@ -124,23 +130,22 @@ internal class Program
                             decimal feeCharged = actualSpent - amount;
                             if (feeCharged > 0)
                             {
-                                Console.WriteLine($"Удержана комиссия за овердрафт (1%): {feeCharged:N2} ₽");
+                                Console.WriteLine($"Удержана комиссия за овердрафт (1%): {feeCharged:N2} {activeAccount.Currency}");
                             }
                         }
-                        Console.WriteLine("Нажмите Enter...");
                     }
                     catch (InsufficientFundsException ex)
                     {
-                        logger.LogError($"Списание со счета '{activeAccount.Title}'", ex);
                         Console.WriteLine($"\nОтказ в операции: {ex.Message}");
-                        Console.WriteLine($"(Запрошено: {ex.AttemptedAmount:N2} ₽, доступно: {ex.CurrentBalance:N2} ₽)");
-                        Console.WriteLine("Инцидент записан в журнал ошибок. Нажмите Enter...");
+                        logger.LogError($"Withdrawal ({activeAccount.Title})", ex);
+                        Console.WriteLine("Инцидент записан в журнал ошибок.");
                     }
                     catch (Exception ex)
                     {
-                        logger.LogError("Фиксация транзакции", ex);
-                        Console.WriteLine($"\nОшибка операции: {ex.Message}\nНажмите Enter...");
+                        Console.WriteLine($"\nОшибка операции: {ex.Message}");
+                        logger.LogError("Transaction", ex);
                     }
+                    Console.WriteLine("Нажмите Enter...");
                     Console.ReadLine();
                     break;
 
@@ -154,7 +159,7 @@ internal class Program
                     }
                     else
                     {
-                        Console.WriteLine($"{"№",-4} | {"Дата и время",-16} | {"Тип",-11} | {"Сумма, ₽",14} | {"Категория",-18} | {"Примечание"}");
+                        Console.WriteLine($"{"№",-4} | {"Дата и время",-16} | {"Тип",-11} | {"Сумма",14} | {"Категория",-18} | {"Примечание"}");
                         Console.WriteLine(new string('-', 95));
 
                         for (int i = 0; i < history.Count; i++)
@@ -194,7 +199,7 @@ internal class Program
                                 string typeText = isIncome ? "Начисление" : "Списание";
                                 string signedAmount = (isIncome ? "+" : "-") + t.Amount.ToString("N2");
 
-                                Console.WriteLine($"{i + 1}. [{t.Date:dd.MM.yyyy HH:mm}] [{typeText}] {signedAmount} ₽ | {t.Category} | {t.Description}");
+                                Console.WriteLine($"{i + 1}. [{t.Date:dd.MM.yyyy HH:mm}] [{typeText}] {signedAmount} {activeAccount.Currency} | {t.Category} | {t.Description}");
                                 found = true;
                             }
                         }
@@ -235,8 +240,8 @@ internal class Program
                     }
                     catch (ArgumentException ex)
                     {
-                        logger.LogError($"Смена стратегии счета '{activeAccount.Title}'", ex);
                         Console.WriteLine($"Ошибка: {ex.Message}");
+                        logger.LogError("ChangeStrategy", ex);
                     }
                     Console.WriteLine("Нажмите Enter...");
                     Console.ReadLine();
@@ -255,7 +260,7 @@ internal class Program
                         accountRepository.Add(newAccount);
                         accountsByName[newAccount.Title] = newAccount;
                         activeAccount = newAccount;
-                        Console.WriteLine($"Счет «{activeAccount.Title}» создан и выбран активным.");
+                        Console.WriteLine($"Счет «{activeAccount.Title}» ({activeAccount.Currency}) создан и выбран активным.");
                     }
                     Console.WriteLine("Нажмите Enter...");
                     Console.ReadLine();
@@ -266,7 +271,7 @@ internal class Program
                     foreach (var acc in accountRepository.GetAll())
                     {
                         string cardTag = acc is BankCardDecorator card ? $" | Карта: {card.GetMaskedNumber()}" : "";
-                        Console.WriteLine($"- {acc.Title} ({acc.Balance:N2} ₽){cardTag}");
+                        Console.WriteLine($"- {acc.Title} ({acc.Balance:N2} {acc.Currency}){cardTag}");
                     }
                     Console.Write("\nВведите название счета для переключения: ");
                     string searchTitle = Console.ReadLine() ?? string.Empty;
@@ -303,38 +308,39 @@ internal class Program
                     }
                     catch (InvalidCardNumberException ex)
                     {
-                        logger.LogError($"Выпуск карты к счету '{activeAccount.Title}'", ex);
                         Console.WriteLine($"Ошибка валидации карты: {ex.Message}");
+                        logger.LogError($"CardIssue ({activeAccount.Title})", ex);
                         Console.WriteLine("Инцидент записан в журнал ошибок.");
                     }
                     catch (ArgumentException ex)
                     {
-                        logger.LogError($"Выпуск карты к счету '{activeAccount.Title}'", ex);
                         Console.WriteLine($"Ошибка: {ex.Message}");
+                        logger.LogError("CardIssue", ex);
                     }
                     Console.WriteLine("Нажмите Enter...");
                     Console.ReadLine();
                     break;
 
                 case "9":
-                    Console.WriteLine($"\n=== Аналитика расходов (LINQ) | Счет: {activeAccount.Title} ===");
-                    IReadOnlyList<Transaction> accountHistory = activeAccount.GetHistory();
+                    Console.WriteLine($"\n=== Финансовая аналитика по счету «{activeAccount.Title}» (LINQ) ===");
+                    IReadOnlyList<Transaction> accTransactions = activeAccount.GetHistory();
 
-                    decimal averageExpense = analyticsService.GetAverageExpense(accountHistory);
-                    Dictionary<string, decimal> topCategories = analyticsService.GetTopExpenseCategories(accountHistory, 3);
+                    decimal avgExpense = analyticsService.GetAverageExpense(accTransactions);
+                    Dictionary<string, decimal> topCategories = analyticsService.GetTopExpenseCategories(accTransactions, 3);
+
+                    Console.WriteLine($"Средний чек расходной операции: {avgExpense:N2} {activeAccount.Currency}");
+                    Console.WriteLine("\nТоп-3 категории расходов:");
 
                     if (topCategories.Count == 0)
                     {
-                        Console.WriteLine("Расходов по этому счету пока не зафиксировано.");
+                        Console.WriteLine("Расходных операций пока нет.");
                     }
                     else
                     {
-                        Console.WriteLine($"Средний чек расхода: {averageExpense:N2} ₽\n");
-                        Console.WriteLine("Топ-3 категории расходов:");
                         int rank = 1;
-                        foreach (var kvp in topCategories)
+                        foreach (var item in topCategories)
                         {
-                            Console.WriteLine($"{rank}. {kvp.Key} — {kvp.Value:N2} ₽");
+                            Console.WriteLine($"{rank}. {item.Key} — {item.Value:N2} {activeAccount.Currency}");
                             rank++;
                         }
                     }
@@ -346,13 +352,61 @@ internal class Program
                     try
                     {
                         jsonStorage.SaveWalletState(accountRepository.GetAll());
-                        Console.WriteLine("\nСостояние счетов успешно сохранено в wallet_database.json! Нажмите Enter...");
+                        Console.WriteLine("\nСостояние всех счетов успешно сохранено в wallet_database.json.");
                     }
                     catch (Exception ex)
                     {
-                        logger.LogError("Сохранение в JSON", ex);
-                        Console.WriteLine($"\nОшибка при сохранении: {ex.Message}\nНажмите Enter...");
+                        Console.WriteLine($"\nОшибка сохранения JSON: {ex.Message}");
+                        logger.LogError("JsonSave", ex);
                     }
+                    Console.WriteLine("Нажмите Enter...");
+                    Console.ReadLine();
+                    break;
+
+                case "11":
+                    Console.WriteLine("\n=== Запрос актуальных курсов валют ЦБ РФ ===");
+                    Console.Write("Введите код валюты (например, USD, EUR, CNY, KZT) или Enter для оценки всех счетов: ");
+                    string codeInput = Console.ReadLine() ?? string.Empty;
+
+                    using (CancellationTokenSource cts = new(TimeSpan.FromSeconds(10)))
+                    {
+                        try
+                        {
+                            if (!string.IsNullOrWhiteSpace(codeInput))
+                            {
+                                string code = codeInput.Trim().ToUpperInvariant();
+                                Console.WriteLine($"Загружаю курс {code}...");
+                                decimal rate = await currencyService.GetRateToRubAsync(code, cts.Token);
+                                Console.WriteLine($"Курс ЦБ РФ: 1 {code} = {rate:N4} RUB");
+                            }
+
+                            Console.WriteLine("\n=== Сводная оценка всех счетов в RUB ===");
+                            decimal totalInRub = 0m;
+
+                            foreach (var acc in accountRepository.GetAll())
+                            {
+                                decimal rateToRub = await currencyService.GetRateToRubAsync(acc.Currency, cts.Token);
+                                decimal balanceInRub = acc.Balance * rateToRub;
+                                totalInRub += balanceInRub;
+
+                                Console.WriteLine($"- {acc.Title}: {acc.Balance:N2} {acc.Currency} (курс {rateToRub:N4}) = {balanceInRub:N2} RUB");
+                            }
+
+                            Console.WriteLine("------------------------------------------------");
+                            Console.WriteLine($"Общий капитал по всем счетам: {totalInRub:N2} RUB");
+                        }
+                        catch (OperationCanceledException ex)
+                        {
+                            Console.WriteLine("\nПревышено время ожидания ответа от сервера ЦБ РФ.");
+                            logger.LogError("CurrencyRateTimeout", ex);
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"\nОшибка при получении курса валют: {ex.Message}");
+                            logger.LogError("CurrencyRateFetch", ex);
+                        }
+                    }
+                    Console.WriteLine("\nНажмите Enter для возврата в меню...");
                     Console.ReadLine();
                     break;
 
@@ -364,7 +418,7 @@ internal class Program
                     }
                     catch (Exception ex)
                     {
-                        logger.LogError("Автосохранение при выходе", ex);
+                        logger.LogError("JsonSaveOnExit", ex);
                     }
                     isRunning = false;
                     break;
@@ -381,12 +435,12 @@ internal class Program
     {
         account.OnTransactionProcessed += (sender, e) =>
         {
-            string operationType = e.IsExpense ? "Списание" : "Зачисление";
-            Console.WriteLine($"\n[PUSH-УВЕДОМЛЕНИЕ] {operationType}: {e.Amount:N2} ₽ | Категория: {e.Category} ({e.Description})");
+            string opType = e.IsExpense ? "Списание" : "Зачисление";
+            Console.WriteLine($"[PUSH-УВЕДОМЛЕНИЕ] {opType}: {e.Amount:N2} | Категория: {e.Category}");
 
             if (e.IsExpense && e.Amount >= 10000m)
             {
-                Console.WriteLine("[ВНИМАНИЕ] Зафиксирована крупная расходная операция (от 10 000 ₽)!");
+                Console.WriteLine("[ВНИМАНИЕ] Зафиксирована крупная расходная операция (от 10 000)!");
             }
         };
     }
@@ -397,8 +451,12 @@ internal class Program
         string title = Console.ReadLine() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(title)) title = "Основной счет";
 
+        Console.Write("Введите валюту счета (RUB, USD, EUR, CNY — по умолчанию RUB): ");
+        string currency = Console.ReadLine() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(currency)) currency = "RUB";
+
         Console.WriteLine("1. Дебетовый счет (строгий запрет ухода в минус)");
-        Console.WriteLine("2. Кредитный счет (овердрафт до 50 000 ₽, комиссия 1% при минусе)");
+        Console.WriteLine("2. Кредитный счет (овердрафт до 50 000, комиссия 1% при минусе)");
 
         IWithdrawalStrategy strategy;
         while (true)
@@ -416,7 +474,7 @@ internal class Program
             }
         }
 
-        return new Account(title, 0m, strategy);
+        return new Account(title, 0m, strategy, currency);
     }
 
     public static bool IsValidCardNumber(string? cardNumber)
