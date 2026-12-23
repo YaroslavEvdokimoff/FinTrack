@@ -1,0 +1,32 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="FinTrack CLI"
+           Manufacturer="ITMO FinTrack"
+           Version="1.0.0.0"
+           UpgradeCode="12345678-90AB-CDEF-1234-567890ABCDEF"
+           Compressed="yes">
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="FinTrack CLI">
+        <Component Id="MainExecutable" Guid="A1B2C3D4-E5F6-4789-A012-3456789ABCDE">
+          <File Id="FinTrackExe"
+                Source="FinTrack\bin\Release\net10.0\publish\SC_SingleFile\FinTrack.exe"
+                KeyPath="yes">
+            <Shortcut Id="DesktopShortcut"
+                      Directory="DesktopFolder"
+                      Name="FinTrack CLI"
+                      WorkingDirectory="INSTALLFOLDER"
+                      Advertise="yes" />
+          </File>
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="MainFeature" Title="FinTrack CLI" Level="1">
+      <ComponentRef Id="MainExecutable" />
+    </Feature>
+  </Package>
+</Wix>
